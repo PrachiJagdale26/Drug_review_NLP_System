@@ -1,0 +1,261 @@
+"""
+models/bert_model.py
+====================
+Transformer-based classifiers:
+  3. BERT (bert-base-uncased)
+  4. BioBERT / ClinicalBERT  (dmis-lab/biobert-base-cased-v1.1
+                               or emilyalsentzer/Bio_ClinicalBERT)
+
+Both use HuggingFace Transformers and expose the same
+fit / predict / evaluate interface as the baseline models.
+"""
+
+import os
+import json
+import numpy as np
+from pathlib import Path
+from typing import Optional
+
+import torch
+import torch.nn as nn
+from torch.utils.data import Dataset, DataLoader
+from sklearn.metrics import accuracy_score, f1_score, classification_report
+from sklearn.preprocessing import LabelEncoder
+from transformers import (
+    AutoTokenizer,
+    AutoModelForSequenceClassification,
+    get_linear_schedule_with_warmup,
+)
+from torch.optim import AdamW
+from tqdm import tqdm
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Shared Dataset
+# ══════════════════════════════════════════════════════════════════════════════
+
+class ReviewTokenDataset(Dataset):
+    """
+    Tokenises raw review strings on the fly using a HuggingFace tokenizer.
+    """
+
+    def __init__(self, texts: list[str], labels: list[int],
+                 tokenizer, max_len: int = 256):
+        self.texts     = texts
+        self.labels    = labels
+        self.tokenizer = tokenizer
+        self.max_len   = max_len
+
+    def __len__(self):
+        return len(self.texts)
+
+    def __getitem__(self, idx):
+        enc = self.tokenizer(
+            self.texts[idx],
+            max_length=self.max_len,
+            padding="max_length",
+            truncation=True,
+            return_tensors="pt",
+        )
+        return {
+            "input_ids":      enc["input_ids"].squeeze(0),
+            "attention_mask": enc["attention_mask"].squeeze(0),
+            "labels":         torch.tensor(self.labels[idx], dtype=torch.long),
+        }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Base transformer class (shared logic for BERT & BioBERT)
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TransformerClassifier:
+    """
+    Generic fine-tunable sequence classifier built on top of any
+    HuggingFace AutoModelForSequenceClassification checkpoint.
+
+    Sub-classes only need to set `DEFAULT_CHECKPOINT`.
+    """
+
+    DEFAULT_CHECKPOINT = "bert-base-uncased"
+
+    def __init__(self, model_name: Optional[str] = None,
+                 max_len: int = 256, num_epochs: int = 4,
+                 batch_size: int = 16, lr: float = 2e-5,
+                 warmup_ratio: float = 0.1,
+                 device: Optional[str] = None):
+        self.model_name   = model_name or self.DEFAULT_CHECKPOINT
+        self.max_len      = max_len
+        self.num_epochs   = num_epochs
+        self.batch_size   = batch_size
+        self.lr           = lr
+        self.warmup_ratio = warmup_ratio
+        self.device       = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.label_encoder = LabelEncoder()
+        self.tokenizer    = None
+        self.model        = None
+
+    # ── private ────────────────────────────────────────────────────────
+    def _init_model_and_tokenizer(self, num_labels: int):
+        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+        self.model = AutoModelForSequenceClassification.from_pretrained(
+            self.model_name,
+            num_labels=num_labels,
+            ignore_mismatched_sizes=True,   # handles label-head swaps
+        ).to(self.device)
+
+    # ── public API ─────────────────────────────────────────────────────
+    def fit(self, X_train: list[str], y_train: list[str]):
+        y_enc  = self.label_encoder.fit_transform(y_train)
+        n_cls  = len(self.label_encoder.classes_)
+        self._init_model_and_tokenizer(n_cls)
+
+        dataset = ReviewTokenDataset(X_train, list(y_enc),
+                                     self.tokenizer, self.max_len)
+        loader  = DataLoader(dataset, batch_size=self.batch_size,
+                             shuffle=True, num_workers=2, pin_memory=True)
+
+        total_steps  = len(loader) * self.num_epochs
+        warmup_steps = int(total_steps * self.warmup_ratio)
+
+        optimiser = AdamW(self.model.parameters(), lr=self.lr, weight_decay=0.01)
+        scheduler = get_linear_schedule_with_warmup(
+            optimiser,
+            num_warmup_steps=warmup_steps,
+            num_training_steps=total_steps,
+        )
+
+        self.model.train()
+        for epoch in range(self.num_epochs):
+            total_loss, correct, total = 0, 0, 0
+            pbar = tqdm(loader, desc=f"  [{self.model_name}] Epoch {epoch+1}/{self.num_epochs}")
+            for batch in pbar:
+                input_ids  = batch["input_ids"].to(self.device)
+                attn_mask  = batch["attention_mask"].to(self.device)
+                labels     = batch["labels"].to(self.device)
+
+                optimiser.zero_grad()
+                outputs = self.model(input_ids=input_ids,
+                                     attention_mask=attn_mask,
+                                     labels=labels)
+                loss = outputs.loss
+                loss.backward()
+                nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+                optimiser.step()
+                scheduler.step()
+
+                total_loss += loss.item()
+                preds = outputs.logits.argmax(dim=-1)
+                correct += (preds == labels).sum().item()
+                total   += labels.size(0)
+                pbar.set_postfix(loss=f"{loss.item():.4f}",
+                                 acc=f"{correct/total:.3f}")
+
+            print(f"  Epoch {epoch+1} — avg loss: {total_loss/len(loader):.4f}, "
+                  f"train acc: {correct/total:.4f}")
+        return self
+
+    def predict(self, X: list[str]) -> np.ndarray:
+        self.model.eval()
+        dataset = ReviewTokenDataset(X, [0] * len(X),
+                                     self.tokenizer, self.max_len)
+        loader  = DataLoader(dataset, batch_size=self.batch_size,
+                             num_workers=2, pin_memory=True)
+        preds = []
+        with torch.no_grad():
+            for batch in loader:
+                logits = self.model(
+                    input_ids=batch["input_ids"].to(self.device),
+                    attention_mask=batch["attention_mask"].to(self.device),
+                ).logits
+                preds.extend(logits.argmax(dim=-1).cpu().numpy())
+        return self.label_encoder.inverse_transform(preds)
+
+    def predict_proba(self, X: list[str]) -> np.ndarray:
+        """Return softmax probabilities — needed for SHAP."""
+        self.model.eval()
+        dataset = ReviewTokenDataset(X, [0] * len(X),
+                                     self.tokenizer, self.max_len)
+        loader  = DataLoader(dataset, batch_size=self.batch_size)
+        probs_list = []
+        with torch.no_grad():
+            for batch in loader:
+                logits = self.model(
+                    input_ids=batch["input_ids"].to(self.device),
+                    attention_mask=batch["attention_mask"].to(self.device),
+                ).logits
+                probs_list.extend(
+                    torch.softmax(logits, dim=-1).cpu().numpy()
+                )
+        return np.array(probs_list)
+
+    def evaluate(self, X_test: list[str], y_test: list[str]) -> dict:
+        y_pred = self.predict(X_test)
+        return {
+            "accuracy":    accuracy_score(y_test, y_pred),
+            "f1_macro":    f1_score(y_test, y_pred, average="macro"),
+            "f1_weighted": f1_score(y_test, y_pred, average="weighted"),
+            "report":      classification_report(y_test, y_pred),
+        }
+
+    def save(self, directory: str):
+        os.makedirs(directory, exist_ok=True)
+        self.model.save_pretrained(directory)
+        self.tokenizer.save_pretrained(directory)
+        # Save label encoder classes
+        with open(os.path.join(directory, "label_classes.json"), "w") as f:
+            json.dump(list(self.label_encoder.classes_), f)
+        print(f"[{self.model_name}] Saved → {directory}")
+
+    @classmethod
+    def load(cls, directory: str, device: Optional[str] = None):
+        obj = cls(model_name=directory, device=device)
+        obj.tokenizer = AutoTokenizer.from_pretrained(directory)
+        with open(os.path.join(directory, "label_classes.json")) as f:
+            classes = json.load(f)
+        obj.label_encoder.classes_ = np.array(classes)
+        obj.model = AutoModelForSequenceClassification.from_pretrained(
+            directory
+        ).to(obj.device)
+        obj.model.eval()
+        return obj
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 3. BERT
+# ══════════════════════════════════════════════════════════════════════════════
+
+class BERTClassifier(TransformerClassifier):
+    """
+    Fine-tuned BERT (bert-base-uncased) for patient-condition classification.
+
+    Best used as the general-purpose transformer baseline before moving
+    to domain-specific models.
+    """
+    DEFAULT_CHECKPOINT = "bert-base-uncased"
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 4. BioBERT / ClinicalBERT
+# ══════════════════════════════════════════════════════════════════════════════
+
+class BioBERTClassifier(TransformerClassifier):
+    """
+    Fine-tuned BioBERT (dmis-lab/biobert-base-cased-v1.1).
+
+    Pre-trained on PubMed abstracts and PubMed Central full-text articles,
+    so it captures biomedical terminology far better than general BERT.
+    Swap `DEFAULT_CHECKPOINT` to 'emilyalsentzer/Bio_ClinicalBERT' for a
+    model trained on MIMIC-III clinical notes instead.
+    """
+    DEFAULT_CHECKPOINT = "dmis-lab/biobert-base-cased-v1.1"
+
+
+class ClinicalBERTClassifier(TransformerClassifier):
+    """
+    Fine-tuned ClinicalBERT (emilyalsentzer/Bio_ClinicalBERT).
+
+    Trained on ~2 million clinical notes from the MIMIC-III database.
+    Typically outperforms BioBERT on patient-facing text because the
+    language style (informal, symptom-focused) matches the drug review corpus.
+    """
+    DEFAULT_CHECKPOINT = "emilyalsentzer/Bio_ClinicalBERT"
