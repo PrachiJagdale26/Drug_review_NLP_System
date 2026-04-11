@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Any
 import re
+import types
 
 from bs4 import BeautifulSoup
 from fastapi import FastAPI
@@ -9,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import numpy as np
+import joblib
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC_INDEX = ROOT / "public" / "index.html"
@@ -66,12 +68,29 @@ class _DemoModel:
         return np.array(out)
 
 
+class _TFIDFPipelineModel:
+    """Lightweight runtime wrapper to avoid importing torch-heavy training modules."""
+
+    def __init__(self, pipeline: Any, label_encoder: Any) -> None:
+        self.pipeline = pipeline
+        self.label_encoder = label_encoder
+
+    def predict(self, texts: list[str]) -> list[str]:
+        y_enc = self.pipeline.predict(texts)
+        return self.label_encoder.inverse_transform(y_enc)
+
+    def predict_proba(self, texts: list[str]) -> np.ndarray:
+        return self.pipeline.predict_proba(texts)
+
+
 def load_best_available_model() -> tuple[Any, str]:
     tfidf_path = ROOT / "models" / "saved" / "tfidf_lr" / "tfidf_lr.pkl"
     if tfidf_path.exists():
-        from models.baseline_models import TFIDFLogisticRegression
-
-        return TFIDFLogisticRegression.load(str(tfidf_path)), "TF-IDF + Logistic Regression"
+        data = joblib.load(tfidf_path)
+        model = _TFIDFPipelineModel(data["pipeline"], data["le"])
+        # Keep the same shape expected by infer() when reading class labels.
+        model.label_encoder = types.SimpleNamespace(classes_=data["le"].classes_)
+        return model, "TF-IDF + Logistic Regression"
     return _DemoModel(), "Demo Heuristic"
 
 
