@@ -1,7 +1,6 @@
 from pathlib import Path
 from typing import Any
 import re
-import types
 
 from bs4 import BeautifulSoup
 from fastapi import FastAPI
@@ -14,6 +13,7 @@ import joblib
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC_INDEX = ROOT / "public" / "index.html"
+ASSETS_DIR = ROOT / "public" / "assets"
 
 CLASS_NAMES = ["Depression", "Diabetes, Type 2", "High Blood Pressure"]
 
@@ -86,11 +86,13 @@ class _TFIDFPipelineModel:
 def load_best_available_model() -> tuple[Any, str]:
     tfidf_path = ROOT / "models" / "saved" / "tfidf_lr" / "tfidf_lr.pkl"
     if tfidf_path.exists():
-        data = joblib.load(tfidf_path)
-        model = _TFIDFPipelineModel(data["pipeline"], data["le"])
-        # Keep the same shape expected by infer() when reading class labels.
-        model.label_encoder = types.SimpleNamespace(classes_=data["le"].classes_)
-        return model, "TF-IDF + Logistic Regression"
+        try:
+            data = joblib.load(tfidf_path)
+            model = _TFIDFPipelineModel(data["pipeline"], data["le"])
+            return model, "TF-IDF + Logistic Regression"
+        except Exception:
+            # Any sklearn/joblib incompatibility should not crash serverless boot.
+            pass
     return _DemoModel(), "Demo Heuristic"
 
 
@@ -106,7 +108,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount("/assets", StaticFiles(directory=ROOT / "public" / "assets"), name="assets")
+if ASSETS_DIR.exists():
+    app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
 
 
 class PredictRequest(BaseModel):
@@ -151,7 +154,11 @@ def home() -> FileResponse:
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "model": MODEL_NAME}
+    return {
+        "status": "ok",
+        "model": MODEL_NAME,
+        "assets_dir": "present" if ASSETS_DIR.exists() else "missing",
+    }
 
 
 @app.get("/api/health")
