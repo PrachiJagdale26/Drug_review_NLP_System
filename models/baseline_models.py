@@ -27,8 +27,14 @@ from sklearn.pipeline import Pipeline
 import torch
 import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
-from gensim.models import Word2Vec
 from nltk.tokenize import word_tokenize
+
+# Optional import for Word2Vec
+try:
+    from gensim.models import Word2Vec
+    HAS_GENSIM = True
+except ImportError:
+    HAS_GENSIM = False
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -162,6 +168,10 @@ class Word2VecBiLSTM:
       2. Build a vocabulary (word → index).
       3. Initialise the Embedding matrix from Word2Vec weights.
       4. Fine-tune BiLSTM end-to-end.
+    
+    ⚠️  REQUIRES: gensim package (not included in requirements.txt by default
+    due to Python 3.14 compatibility issues. Use Python 3.11/3.12 or install
+    MSVC C++ Build Tools to enable this model.)
     """
 
     def __init__(self, embed_dim: int = 100, hidden_dim: int = 128,
@@ -207,6 +217,12 @@ class Word2VecBiLSTM:
 
     # ── public API ─────────────────────────────────────────────────────
     def fit(self, X_train: list[str], y_train: list[str]):
+        if not HAS_GENSIM:
+            raise ImportError(
+                "Word2VecBiLSTM requires gensim to be installed. "
+                "Please install it with: pip install gensim"
+            )
+        
         y_enc   = self.label_encoder.fit_transform(y_train)
         n_cls   = len(self.label_encoder.classes_)
         tokenized = self._tokenize(X_train)

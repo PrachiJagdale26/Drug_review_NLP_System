@@ -1,0 +1,29 @@
+# Core ML/NLP libraries
+numpy
+pandas
+scipy
+scikit-learn
+nltk
+beautifulsoup4
+
+# Deep learning frameworks
+torch>=2.0
+transformers>=4.30
+safetensors>=0.4
+
+# Utilities
+matplotlib
+joblib
+tqdm
+
+# Web/API framework
+fastapi>=0.115
+uvicorn>=0.30
+
+# Optional: Word2Vec (required only for Word2VecBiLSTM baseline model)
+# Note: gensim requires C++ build tools on Python 3.14
+# If you need the Word2Vec model, either:
+# 1. Use Python 3.11 or 3.12 (has prebuilt wheels), OR
+# 2. Install Microsoft Visual C++ Build Tools and then: pip install gensim
+# For most users, the BERT/BioBERT/ClinicalBERT models work without this
+# gensim  # Uncomment if you have C++ build tools installed

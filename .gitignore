@@ -4,4 +4,12 @@ __pycache__/
 *.pyo
 *.pyd
 .env
+node_modules/
+npm-debug.log*
+.vscode/
+
+# Large local model artifacts
+models/saved/bert/
+models/saved/biobert/
+models/saved/clinicalbert/
 
