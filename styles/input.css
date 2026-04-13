@@ -9,6 +9,148 @@
 }
 
 @layer utilities {
+  .bg-live-layer {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .bg-live-layer.mode-calm {
+    opacity: 0.58;
+  }
+
+  .bg-live-layer.mode-cinematic {
+    opacity: 1;
+  }
+
+  .bg-aurora {
+    position: absolute;
+    border-radius: 9999px;
+    filter: blur(18px);
+    opacity: 0.36;
+    animation: auroraShift 11s ease-in-out infinite;
+  }
+
+  .bg-live-layer.mode-calm .bg-aurora {
+    animation-duration: 18s;
+    filter: blur(24px);
+  }
+
+  .bg-live-layer.mode-cinematic .bg-aurora {
+    animation-duration: 9.5s;
+    filter: blur(16px);
+  }
+
+  .bg-aurora-a {
+    width: 38vw;
+    height: 38vw;
+    min-width: 280px;
+    min-height: 280px;
+    left: -8%;
+    top: -6%;
+    background: radial-gradient(circle at 35% 35%, rgba(34, 211, 238, 0.65), rgba(14, 165, 233, 0.1) 62%, transparent 75%);
+  }
+
+  .bg-aurora-b {
+    width: 44vw;
+    height: 44vw;
+    min-width: 320px;
+    min-height: 320px;
+    right: -10%;
+    top: 22%;
+    background: radial-gradient(circle at 40% 40%, rgba(20, 184, 166, 0.55), rgba(6, 182, 212, 0.12) 64%, transparent 78%);
+    animation-delay: -3.2s;
+  }
+
+  .bg-aurora-c {
+    width: 34vw;
+    height: 34vw;
+    min-width: 240px;
+    min-height: 240px;
+    left: 34%;
+    bottom: -14%;
+    background: radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.52), rgba(16, 185, 129, 0.1) 62%, transparent 76%);
+    animation-delay: -6.1s;
+  }
+
+  .ecg-loop {
+    position: absolute;
+    left: -6%;
+    width: 112%;
+    height: 180px;
+    opacity: 0.5;
+  }
+
+  .ecg-loop-a {
+    top: 8%;
+    animation: ecgDrift 14s linear infinite;
+  }
+
+  .ecg-loop-b {
+    bottom: 12%;
+    animation: ecgDriftReverse 18s linear infinite;
+  }
+
+  .ecg-path {
+    stroke: rgba(14, 116, 144, 0.8);
+    filter: drop-shadow(0 0 12px rgba(34, 211, 238, 0.65));
+  }
+
+  .bg-live-layer.mode-calm .ecg-path {
+    opacity: 0.42;
+    filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.35));
+  }
+
+  .bg-live-layer.mode-cinematic .ecg-path {
+    opacity: 0.88;
+  }
+
+  .ecg-path-soft {
+    stroke: rgba(13, 148, 136, 0.7);
+  }
+
+  .med-node {
+    position: absolute;
+    opacity: 0.48;
+    filter: drop-shadow(0 8px 18px rgba(14, 116, 144, 0.22));
+  }
+
+  .bg-live-layer.mode-calm .med-node {
+    opacity: 0.28;
+  }
+
+  .bg-live-layer.mode-cinematic .med-node {
+    opacity: 0.58;
+  }
+
+  .scan-sweep {
+    position: absolute;
+    inset: -10% -20%;
+    background: linear-gradient(110deg, transparent 0 43%, rgba(125, 211, 252, 0.2) 48%, rgba(16, 185, 129, 0.22) 51%, transparent 57% 100%);
+    mix-blend-mode: screen;
+    animation: scanSweep 8.5s linear infinite;
+  }
+
+  .med-node-plus {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background:
+      linear-gradient(to right, transparent 39%, rgba(8, 145, 178, 0.78) 39%, rgba(8, 145, 178, 0.78) 61%, transparent 61%),
+      linear-gradient(to bottom, transparent 39%, rgba(8, 145, 178, 0.78) 39%, rgba(8, 145, 178, 0.78) 61%, transparent 61%);
+  }
+
+  .med-node-pill {
+    width: 34px;
+    height: 14px;
+    border-radius: 9999px;
+    border: 1px solid rgba(6, 182, 212, 0.35);
+    background: linear-gradient(130deg, rgba(236, 254, 255, 0.88) 0 50%, rgba(167, 243, 208, 0.78) 50% 100%);
+    transform: rotate(-12deg);
+  }
+
   .ai-theme {
     background:
       radial-gradient(circle at 12% 12%, rgba(224, 242, 254, 0.9), transparent 34%),
@@ -171,5 +313,52 @@
   to {
     transform: scale(1.06);
     opacity: 0.78;
+  }
+}
+
+@keyframes auroraShift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate3d(0, -16px, 0) scale(1.08);
+    opacity: 0.48;
+  }
+}
+
+@keyframes ecgDrift {
+  from {
+    transform: translateX(-3%);
+  }
+  to {
+    transform: translateX(3%);
+  }
+}
+
+@keyframes ecgDriftReverse {
+  from {
+    transform: translateX(4%);
+  }
+  to {
+    transform: translateX(-4%);
+  }
+}
+
+@keyframes scanSweep {
+  from {
+    transform: translateX(-20%) skewX(-10deg);
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.65;
+  }
+  24% {
+    opacity: 0;
+  }
+  to {
+    transform: translateX(22%) skewX(-10deg);
+    opacity: 0;
   }
 }

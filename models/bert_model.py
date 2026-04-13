@@ -156,37 +156,37 @@ class TransformerClassifier:
 
     def predict(self, X: list[str]) -> np.ndarray:
         self.model.eval()
-        dataset = ReviewTokenDataset(X, [0] * len(X),
-                                     self.tokenizer, self.max_len)
-        loader  = DataLoader(dataset, batch_size=self.batch_size,
-                             num_workers=2, pin_memory=True)
-        preds = []
-        with torch.no_grad():
-            for batch in loader:
-                logits = self.model(
-                    input_ids=batch["input_ids"].to(self.device),
-                    attention_mask=batch["attention_mask"].to(self.device),
-                ).logits
-                preds.extend(logits.argmax(dim=-1).cpu().numpy())
+        enc = self.tokenizer(
+            X,
+            max_length=self.max_len,
+            padding=True,
+            truncation=True,
+            return_tensors="pt",
+        )
+        with torch.inference_mode():
+            logits = self.model(
+                input_ids=enc["input_ids"].to(self.device),
+                attention_mask=enc["attention_mask"].to(self.device),
+            ).logits
+            preds = logits.argmax(dim=-1).cpu().numpy()
         return self.label_encoder.inverse_transform(preds)
 
     def predict_proba(self, X: list[str]) -> np.ndarray:
         """Return softmax probabilities — needed for SHAP."""
         self.model.eval()
-        dataset = ReviewTokenDataset(X, [0] * len(X),
-                                     self.tokenizer, self.max_len)
-        loader  = DataLoader(dataset, batch_size=self.batch_size)
-        probs_list = []
-        with torch.no_grad():
-            for batch in loader:
-                logits = self.model(
-                    input_ids=batch["input_ids"].to(self.device),
-                    attention_mask=batch["attention_mask"].to(self.device),
-                ).logits
-                probs_list.extend(
-                    torch.softmax(logits, dim=-1).cpu().numpy()
-                )
-        return np.array(probs_list)
+        enc = self.tokenizer(
+            X,
+            max_length=self.max_len,
+            padding=True,
+            truncation=True,
+            return_tensors="pt",
+        )
+        with torch.inference_mode():
+            logits = self.model(
+                input_ids=enc["input_ids"].to(self.device),
+                attention_mask=enc["attention_mask"].to(self.device),
+            ).logits
+            return torch.softmax(logits, dim=-1).cpu().numpy()
 
     def evaluate(self, X_test: list[str], y_test: list[str]) -> dict:
         y_pred = self.predict(X_test)

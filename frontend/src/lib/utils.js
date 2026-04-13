@@ -31,7 +31,7 @@ export function toHighlightedHtml(text, terms) {
   return html;
 }
 
-export function computeContributions(text, prediction) {
+export function computeContributions(text, prediction, modelKey = "tfidf_lr", classProbabilities = []) {
   const normalized = text.toLowerCase();
   const grouped = {
     Depression: ["depress", "sad", "anxious", "mood", "sleep"],
@@ -39,22 +39,53 @@ export function computeContributions(text, prediction) {
     "Diabetes, Type 2": ["diabetes", "blood sugar", "glucose", "insulin", "thirst"],
   };
 
+  const modelLens = {
+    tfidf_lr: { label: "keyword weighting", bias: 0.08 },
+    bilstm: { label: "sequence memory", bias: 0.11 },
+    bert: { label: "bidirectional context", bias: 0.13 },
+    biobert: { label: "biomedical context", bias: 0.15 },
+    clinicalbert: { label: "clinical phrasing", bias: 0.14 },
+  };
+
   const keys = grouped[prediction] || [];
+  const lens = modelLens[modelKey] || modelLens.tfidf_lr;
+  const ranked = [...classProbabilities].sort((a, b) => b.probability - a.probability);
+  const top = ranked[0]?.probability || 0;
+  const runnerUp = ranked[1]?.probability || 0;
+  const decisionMargin = Math.max(0.06, Math.min(0.95, top - runnerUp));
+
   const matches = keys
     .filter((term) => normalized.includes(term))
     .map((term) => {
-      const density = Math.min(0.95, 0.35 + normalized.split(term).length * 0.12);
+      const frequency = normalized.split(term).length - 1;
+      const density = Math.min(0.95, 0.3 + frequency * 0.16 + lens.bias);
       return { label: term, impact: density };
     });
 
+  const metaSignals = [
+    {
+      label: lens.label,
+      impact: Math.min(0.95, 0.42 + lens.bias + decisionMargin * 0.35),
+    },
+    {
+      label: "decision margin",
+      impact: Math.min(0.95, 0.35 + decisionMargin * 0.65),
+    },
+  ];
+
+  const blended = [...matches, ...metaSignals]
+    .sort((a, b) => b.impact - a.impact)
+    .slice(0, 5);
+
   if (!matches.length) {
     return [
+      { label: lens.label, impact: Math.min(0.82, 0.48 + lens.bias) },
       { label: "general symptom pattern", impact: 0.53 },
-      { label: "contextual expression", impact: 0.44 },
+      { label: "decision margin", impact: Math.min(0.8, 0.36 + decisionMargin * 0.6) },
     ];
   }
 
-  return matches;
+  return blended;
 }
 
 export function severityBand(confidence) {

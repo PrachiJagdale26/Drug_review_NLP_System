@@ -282,6 +282,18 @@ class Word2VecBiLSTM:
                 preds.extend(logits.argmax(dim=1).cpu().numpy())
         return self.label_encoder.inverse_transform(preds)
 
+    def predict_proba(self, X: list[str]) -> np.ndarray:
+        self.model.eval()
+        seqs = self._encode_texts(X)
+        ds   = ReviewDataset(seqs, [0] * len(seqs), self.max_len)
+        dl   = DataLoader(ds, batch_size=self.batch_size)
+        probs = []
+        with torch.no_grad():
+            for xb, _ in dl:
+                logits = self.model(xb.to(self.device))
+                probs.extend(torch.softmax(logits, dim=1).cpu().numpy())
+        return np.array(probs)
+
     def evaluate(self, X_test: list[str], y_test: list[str]) -> dict:
         y_pred = self.predict(X_test)
         return {

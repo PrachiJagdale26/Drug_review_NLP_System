@@ -1,30 +1,31 @@
-# MedNLP Condition Classifier (FastAPI + Tailwind + Vercel)
+# MedNLP Condition Classifier
 
-Production-focused NLP web app for condition classification from patient/drug review text.
+Clean local project for condition classification from patient/drug review text.
 
-## What this app includes
+## Project structure
 
-- FastAPI inference backend
-- Tailwind CSS frontend UI (production build, no CDN runtime)
-- One-command local run script
-- Vercel deployment-ready routing
+- `frontend/` - React source UI
+- `backend/` - FastAPI backend (`backend/index.py`)
+- `public/` - built static UI assets served by backend
+- `models/saved/` - trained model artifacts (kept intact)
+- `data/` - source datasets (kept intact)
 
-## Local run
+## Run locally
 
-1. Install dependencies:
+1. Install Python deps:
 
 ```powershell
 pip install -r requirements.txt
 ```
 
-2. Build frontend CSS once:
+2. Build frontend assets:
 
 ```powershell
 npm install
-npm run build:css
+npm run build
 ```
 
-3. Start the app (one command):
+3. Start backend server:
 
 ```powershell
 python run_local.py --reload
@@ -32,20 +33,14 @@ python run_local.py --reload
 
 4. Open:
 
-- `http://127.0.0.1:8090/` (UI)
-- `http://127.0.0.1:8090/health` (health)
+- `http://127.0.0.1:8090/`
+- `http://127.0.0.1:8090/health`
 
-Optional CSS watch mode during UI edits:
-
-```powershell
-npm run watch:css
-```
-
-## API contract
+## API
 
 ### POST `/api/predict`
 
-Request body:
+Request:
 
 ```json
 {
@@ -53,7 +48,7 @@ Request body:
 }
 ```
 
-Response fields:
+Response includes:
 
 - `prediction`
 - `confidence`
@@ -62,33 +57,8 @@ Response fields:
 - `recommendations`
 - `cleaned_text`
 
-## Deploy to Vercel
-
-1. Install Vercel CLI:
-
-```powershell
-npm i -g vercel
-```
-
-2. Deploy from project root:
-
-```powershell
-vercel
-```
-
-3. Production deploy:
-
-```powershell
-vercel --prod
-```
-
-Vercel configuration is already set in `vercel.json`:
-
-- `/api/*` routes to FastAPI function `api/index.py`
-- All other paths serve `public/index.html`
-
 ## Notes
 
-- If a trained TF-IDF model exists at `models/saved/tfidf_lr/tfidf_lr.pkl`, it is used.
-- Otherwise, the app falls back to a deterministic demo heuristic model.
+- Inference is trained-model only and uses `models/saved/tfidf_lr/tfidf_lr.pkl`.
+- If the trained model is missing or fails to load, prediction endpoints return `503`.
 - This project is educational and not medical advice.

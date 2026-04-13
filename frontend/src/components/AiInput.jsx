@@ -123,7 +123,7 @@ export function AiInput({ value, onChange, onSubmit, disabled }) {
           }}
           transition={{ type: "spring", stiffness: 260, damping: 28 }}
         />
-        {!value && <p className="input-placeholder">Describe patient symptoms and context...</p>}
+        {!value && <p className="input-placeholder">Example: headache for 3 days, BP 150/95, dizziness after medicine.</p>}
         <div
           ref={editorRef}
           contentEditable={!disabled}

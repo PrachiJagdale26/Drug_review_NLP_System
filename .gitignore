@@ -13,10 +13,6 @@ models/saved/bert/
 models/saved/biobert/
 models/saved/clinicalbert/
 
-# Frontend dependencies/build
-web/node_modules/
-web/.next/
-
 # Large model artifacts and local datasets
 models/saved/
 data/

@@ -17,6 +17,3 @@ export const MEDICAL_TERMS = [
   "fatigue",
   "heart",
 ];
-
-export const SAMPLE_INPUT =
-  "My blood pressure has been high for weeks, I get frequent headaches, dizziness, and occasional chest discomfort.";
