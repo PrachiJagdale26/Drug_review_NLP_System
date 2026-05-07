@@ -213,9 +213,25 @@ class TransformerClassifier:
         with open(os.path.join(directory, "label_classes.json")) as f:
             classes = json.load(f)
         obj.label_encoder.classes_ = np.array(classes)
-        obj.model = AutoModelForSequenceClassification.from_pretrained(
-            directory
-        ).to(obj.device)
+        # Try loading with memory-saving options where available to reduce
+        # peak CPU memory on machines without large RAM/GPU. Transformers
+        # supports `low_cpu_mem_usage=True` in newer versions — use it
+        # when possible and fall back to the default loader on error.
+        try:
+            obj.model = AutoModelForSequenceClassification.from_pretrained(
+                directory,
+                low_cpu_mem_usage=True,
+            ).to(obj.device)
+        except TypeError:
+            # Older transformers versions may not accept low_cpu_mem_usage
+            obj.model = AutoModelForSequenceClassification.from_pretrained(directory).to(obj.device)
+        except Exception:
+            # Final fallback: attempt to load to CPU without casting
+            obj.model = AutoModelForSequenceClassification.from_pretrained(directory)
+            try:
+                obj.model.to(obj.device)
+            except Exception:
+                pass
         obj.model.eval()
         return obj
 

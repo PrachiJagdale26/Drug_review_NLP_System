@@ -86,6 +86,10 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
     },
 }
 
+# Publicly visible models (frontend/API) — keep other entries as backups in the
+# full registry above; only keys listed here are shown to users by default.
+PUBLIC_MODEL_KEYS = ["biobert"]
+
 def clean_review(text: str) -> str:
     text = BeautifulSoup(text, "html.parser").get_text()
     text = re.sub(r"[^a-zA-Z]", " ", text)
@@ -259,8 +263,9 @@ def preload_ready_models() -> None:
     if preload_heavy:
         ready_keys = [key for key in MODEL_CATALOG if model_status(key).get("available")]
     else:
-        # Default startup path preloads only the lightweight baseline.
-        ready_keys = ["tfidf_lr"] if model_status("tfidf_lr").get("available") else []
+        # Default startup path stays lightweight. Heavy transformer loading
+        # happens lazily when a prediction request actually needs it.
+        ready_keys = []
 
     if not ready_keys:
         return
@@ -359,18 +364,32 @@ def warm_models_on_startup() -> None:
 
 class PredictRequest(BaseModel):
     review_text: str = Field(min_length=10, max_length=5000)
-    model_key: str = Field(default="tfidf_lr")
+    model_key: str = Field(default="biobert")
 
 
 def list_models() -> list[dict[str, Any]]:
-    return [model_status(model_key) for model_key in MODEL_CATALOG]
+    # Only expose models listed in PUBLIC_MODEL_KEYS; keep others as backups.
+    return [model_status(model_key) for model_key in PUBLIC_MODEL_KEYS if model_key in MODEL_CATALOG]
 
 
 def infer(payload: PredictRequest) -> dict[str, Any]:
     started = time.perf_counter()
     cleaned = clean_review(payload.review_text)
     validation = validate_clinical_input(payload.review_text, cleaned)
-    model = load_model(payload.model_key)
+    fallback_used = False
+    fallback_reason = ""
+
+    try:
+        model = load_model(payload.model_key)
+        active_model_key = payload.model_key
+    except Exception as primary_exc:
+        # Keep the app usable on constrained machines by falling back to the
+        # lightweight TF-IDF model when the requested transformer cannot load.
+        fallback_used = True
+        fallback_reason = str(primary_exc)
+        active_model_key = "tfidf_lr"
+        model = load_model(active_model_key)
+
     pred, probs = _single_pass_prediction(model, cleaned)
 
     if hasattr(model, "label_encoder") and hasattr(model.label_encoder, "classes_"):
@@ -389,14 +408,16 @@ def infer(payload: PredictRequest) -> dict[str, Any]:
     return {
         "prediction": str(pred),
         "confidence": confidence,
-        "model": MODEL_CATALOG[payload.model_key]["name"],
-        "model_key": payload.model_key,
+        "model": MODEL_CATALOG[active_model_key]["name"],
+        "model_key": active_model_key,
         "class_probabilities": class_probs,
         "recommendations": recommend_drugs(str(pred), cleaned),
         "cleaned_text": cleaned,
         "analysis_note": analysis_note,
         "input_quality": validation,
         "inference_ms": round((time.perf_counter() - started) * 1000, 2),
+        "fallback_used": fallback_used,
+        "fallback_reason": fallback_reason,
     }
 
 
@@ -415,7 +436,7 @@ def favicon() -> Response:
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    default_status = model_status("tfidf_lr")
+    default_status = model_status(PUBLIC_MODEL_KEYS[0]) if PUBLIC_MODEL_KEYS else model_status("tfidf_lr")
     return {
         "status": "ok" if default_status["available"] else "error",
         "model": default_status["name"],

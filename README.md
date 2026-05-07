@@ -62,3 +62,7 @@ Response includes:
 - Inference is trained-model only and uses `models/saved/tfidf_lr/tfidf_lr.pkl`.
 - If the trained model is missing or fails to load, prediction endpoints return `503`.
 - This project is educational and not medical advice.
+
+
+<!-- python run_local.py --host 127.0.0.1 --port 8091
+.\.venv-1\Scripts\Activate.ps1 -->

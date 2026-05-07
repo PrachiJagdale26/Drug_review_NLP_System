@@ -11,3 +11,5 @@ nltk
 tqdm
 torch
 transformers
+imbalanced-learn
+matplotlib
