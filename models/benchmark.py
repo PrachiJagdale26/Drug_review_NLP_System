@@ -128,9 +128,9 @@ def run_benchmark(train_path: str, test_path: str,
             continue
 
         display_name = MODEL_DISPLAY[key]
-        print(f"\n{'─'*60}")
+        print("\n" + "-" * 60)
         print(f"[Benchmark] Training: {display_name}")
-        print(f"{'─'*60}")
+        print("-" * 60)
 
         model_cls = MODEL_REGISTRY[key]
         model     = model_cls()

@@ -88,6 +88,7 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
 
 # Publicly visible models (frontend/API) — keep other entries as backups in the
 # full registry above; only keys listed here are shown to users by default.
+# Expose BioBERT model for testing
 PUBLIC_MODEL_KEYS = ["biobert"]
 
 def clean_review(text: str) -> str:
@@ -261,10 +262,10 @@ def preload_ready_models() -> None:
     """Warm cache with opt-in heavy preloading to keep startup responsive."""
     preload_heavy = os.getenv("MEDNLP_PRELOAD_HEAVY_MODELS", "0").lower() in {"1", "true", "yes", "on"}
     if preload_heavy:
-        ready_keys = [key for key in MODEL_CATALOG if model_status(key).get("available")]
+        # Warm only the models that are actually exposed to the UI. This keeps
+        # startup bounded while removing the painful first-request delay.
+        ready_keys = [key for key in PUBLIC_MODEL_KEYS if model_status(key).get("available")]
     else:
-        # Default startup path stays lightweight. Heavy transformer loading
-        # happens lazily when a prediction request actually needs it.
         ready_keys = []
 
     if not ready_keys:
@@ -469,3 +470,8 @@ def predict(payload: PredictRequest):
 @app.post("/api/predict")
 def api_predict(payload: PredictRequest):
     return JSONResponse(infer(payload))
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8090)

@@ -79,6 +79,8 @@ const MODEL_UI_THEMES = {
   },
 };
 
+const API_BASE = window.__MEDNLP_API_BASE__ || `${window.location.origin}`;
+
 export function App() {
   const [input, setInput] = useState("");
   const [status, setStatus] = useState("Model idle");
@@ -108,7 +110,7 @@ export function App() {
 
     async function loadModels() {
       try {
-        const response = await fetch("/api/models");
+        const response = await fetch(`${API_BASE}/api/models`);
         if (!response.ok) {
           throw new Error("Model list request failed");
         }
@@ -232,7 +234,7 @@ export function App() {
         await wait(550);
       };
 
-      const request = fetch("/api/predict", {
+      const request = fetch(`${API_BASE}/api/predict`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ review_text: input, model_key: selectedModelKey }),
@@ -590,6 +592,9 @@ function PredictionTrends({ result, modelTheme }) {
   const path = trendPoints
     .map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)},${point.y.toFixed(1)}`)
     .join(" ");
+  const [hoveredPoint, setHoveredPoint] = useState(null);
+  const bestClass = classes[0];
+  const finalPoint = trendPoints[trendPoints.length - 1] || { x: 0, y: 0 };
 
   return (
     <div className="grid gap-3 md:grid-cols-2">
@@ -619,14 +624,88 @@ function PredictionTrends({ result, modelTheme }) {
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-3">
-        <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Confidence progression</p>
-        <svg viewBox="0 0 220 120" className="mt-3 h-[120px] w-full">
-          <rect x="0" y="0" width="220" height="120" fill="#f8fafc" rx="10" />
-          <path d={path} fill="none" stroke={modelTheme.stroke} strokeWidth="3" strokeLinecap="round" />
-          {trendPoints.map((point, index) => (
-            <circle key={index} cx={point.x} cy={point.y} r="3" fill={modelTheme.dot} />
-          ))}
-        </svg>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Confidence progression</p>
+          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-emerald-700">
+            Hover dots
+          </span>
+        </div>
+        <div className="relative mt-4 overflow-visible rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50/80 to-white p-4">
+          <svg viewBox="0 0 220 120" className="h-[140px] w-full">
+            <defs>
+              <linearGradient id={`trend-fill-${result.model_key}`} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor={modelTheme.stroke} stopOpacity="0.32" />
+                <stop offset="100%" stopColor={modelTheme.stroke} stopOpacity="0.04" />
+              </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="220" height="120" fill="transparent" rx="10" />
+            <path d={`${path} L ${finalPoint.x} 110 L 24 110 Z`} fill={`url(#trend-fill-${result.model_key})`} stroke="none" />
+            <path d={path} fill="none" stroke={modelTheme.stroke} strokeWidth="3.5" strokeLinecap="round" />
+            
+            {trendPoints.map((point, index) => (
+              <circle
+                key={`hover-zone-${index}`}
+                cx={point.x}
+                cy={point.y}
+                r="12"
+                fill="transparent"
+                className="cursor-pointer"
+                onMouseEnter={() => {
+                  const pct = Math.max(0, Math.min(100, Math.round(((110 - point.y) / 80) * 100)));
+                  const label = index === trendPoints.length - 1 ? "Peak confidence" : `Stage ${index + 1}`;
+                  setHoveredPoint({ ...point, pct, label, index });
+                }}
+                onMouseLeave={() => setHoveredPoint(null)}
+              />
+            ))}
+
+            {trendPoints.map((point, index) => (
+              <g
+                key={index}
+                tabIndex={0}
+                role="button"
+                aria-label={`Confidence stage ${index + 1}`}
+              >
+                <motion.circle 
+                  cx={point.x} 
+                  cy={point.y} 
+                  r="5.5"
+                  fill={modelTheme.dot}
+                  className="transition-all"
+                  animate={hoveredPoint?.index === index ? { r: 6.8, filter: `drop-shadow(0 0 10px ${modelTheme.stroke})` } : { r: 5.5 }}
+                />
+                <circle cx={point.x} cy={point.y} r="3" fill="white" opacity="0.65" />
+              </g>
+            ))}
+          </svg>
+
+          <div className="pointer-events-none absolute inset-0 flex items-start justify-between gap-3 px-4 py-3">
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
+              className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/40 px-3 py-2.5 shadow-[0_12px_28px_-12px_rgba(4,120,87,0.35)] backdrop-blur-md"
+            >
+              <p className="text-[10px] uppercase tracking-[0.12em] text-slate-500 font-medium">Peak signal</p>
+              <p className="mt-1 text-base font-bold text-emerald-700">{bestClass ? `${Math.round(bestClass.probability * 100)}%` : "—"}</p>
+              <p className="text-[11px] text-emerald-600 font-medium mt-0.5 truncate">{bestClass?.condition || "No match"}</p>
+            </motion.div>
+
+            {hoveredPoint && (
+              <motion.div
+                initial={{ opacity: 0, x: 12, y: -8 }}
+                animate={{ opacity: 1, x: 0, y: 0 }}
+                exit={{ opacity: 0, x: 12, y: -8 }}
+                transition={{ duration: 0.25, ease: "easeOut" }}
+                className="rounded-2xl border border-slate-400/60 bg-gradient-to-br from-slate-800 to-slate-900 px-4 py-3 text-white shadow-[0_20px_50px_-16px_rgba(15,23,42,0.8)] backdrop-blur-lg"
+              >
+                <p className="text-[10px] uppercase tracking-[0.14em] text-slate-300 font-medium">{hoveredPoint.label}</p>
+                <p className="mt-2 text-xl font-bold text-white">{hoveredPoint.pct}%</p>
+                <p className="text-[11px] text-slate-400 mt-1">confidence</p>
+              </motion.div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
